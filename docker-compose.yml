@@ -1,0 +1,16 @@
+services:
+  kiln:
+    build: .
+    image: kiln-ci:local
+    ports:
+      - "8080:8080"
+    environment:
+      KILN_DB: data/kiln.db
+      KILN_BLOB_DIR: data/blobs
+      KILN_TOKEN_FILE: data/admin.token
+      KILN_SWEEP_INTERVAL: "0.2"
+      KILN_RETRY_BACKOFF: "0.25"
+      KILN_CACHE_KEEP_VERSIONS: "5"
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

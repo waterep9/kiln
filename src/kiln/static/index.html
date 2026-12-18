@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln · 持续集成构建流水线</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c2410c'/%3E%3Cpath d='M10 22V10h4v8l6-8h5l-7 8 7 4h-5l-6-4v4z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --line: #e4e7ec; --line-strong: #cfd4dc;
+    --ink: #182230; --muted: #667085; --faint: #98a2b3;
+    --brand: #c2410c; --brand-soft: #fff1e6; --brand-ink: #9a3412;
+    --ok: #067647; --ok-bg: #ecfdf3; --bad: #b42318; --bad-bg: #fef3f2;
+    --run: #175cd3; --run-bg: #eff8ff; --wait: #b54708; --wait-bg: #fffaeb;
+    --gate: #6941c6; --gate-bg: #f4f3ff; --gray: #475467; --gray-bg: #f2f4f7;
+    --radius: 10px; --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.55 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  a { color: var(--brand); text-decoration: none; cursor: pointer; }
+  button { font: inherit; cursor: pointer; }
+  header { position: sticky; top: 0; z-index: 5; background: #1c1917; color: #f5f5f4;
+    display: flex; align-items: center; gap: 18px; padding: 0 22px; height: 54px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; letter-spacing: .3px; }
+  .brand .logo { width: 26px; height: 26px; border-radius: 7px; background: var(--brand);
+    display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 14px; }
+  .brand small { font-weight: 400; color: #a8a29e; font-size: 12px; margin-left: 2px; }
+  nav { display: flex; gap: 4px; margin-left: 14px; }
+  nav button { background: transparent; border: 0; color: #d6d3d1; padding: 7px 13px; border-radius: 7px; font-size: 13px; }
+  nav button:hover { background: #292524; color: #fff; }
+  nav button.active { background: var(--brand); color: #fff; font-weight: 600; }
+  .spacer { flex: 1; }
+  .hdr-right { display: flex; align-items: center; gap: 10px; font-size: 12px; color: #a8a29e; }
+  .hdr-right button { background: #292524; color: #e7e5e4; border: 1px solid #44403c; border-radius: 7px; padding: 5px 11px; font-size: 12px; }
+  .hdr-right button:hover { border-color: #78716c; }
+  main { max-width: 1280px; margin: 0 auto; padding: 22px 22px 60px; }
+  h1 { font-size: 21px; margin: 0 0 4px; letter-spacing: .2px; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+  .grid { display: grid; gap: 14px; }
+  .cards { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .card .k { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+  .card .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .card .v small { font-size: 12px; color: var(--muted); font-weight: 500; margin-left: 4px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 16px; overflow-x: auto; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 10px; flex-wrap: wrap; }
+  .panel-head h2 { margin: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 9px 10px; border-bottom: 1px solid #f0f2f5; vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr.clickable { cursor: pointer; }
+  tbody tr.clickable:hover { background: #fafafa; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .muted { color: var(--muted); }
+  .faint { color: var(--faint); }
+  .pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .85; }
+  .s-success { color: var(--ok); background: var(--ok-bg); }
+  .s-failed { color: var(--bad); background: var(--bad-bg); }
+  .s-running { color: var(--run); background: var(--run-bg); }
+  .s-queued { color: var(--wait); background: var(--wait-bg); }
+  .s-awaiting_approval { color: var(--gate); background: var(--gate-bg); }
+  .s-cancelled, .s-blocked, .s-skipped { color: var(--gray); background: var(--gray-bg); }
+  .bar { display: flex; height: 10px; border-radius: 6px; overflow: hidden; background: #eef0f3; margin: 4px 0 12px; }
+  .bar span { display: block; height: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .btn { border: 1px solid var(--line-strong); background: #fff; color: var(--ink); border-radius: 8px; padding: 6px 12px; font-size: 13px; }
+  .btn:hover { border-color: var(--brand); color: var(--brand-ink); }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.primary:hover { background: #9a3412; color: #fff; }
+  .btn.danger { color: var(--bad); border-color: #fda29b; }
+  .btn.danger:hover { background: var(--bad-bg); color: var(--bad); }
+  .btn.small { padding: 3px 9px; font-size: 12px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 15px 16px; cursor: pointer; transition: border-color .12s, box-shadow .12s; }
+  .tile:hover { border-color: var(--brand); box-shadow: 0 2px 10px rgba(194, 65, 12, .08); }
+  .tile .title { font-weight: 650; font-size: 15px; margin-bottom: 2px; }
+  .tile .meta { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  .tile .row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-block; background: #f2f4f7; color: #344054; border-radius: 6px; padding: 1px 8px; font-size: 12px; font-family: var(--mono); }
+  .chip.branch { background: var(--brand-soft); color: var(--brand-ink); font-family: inherit; }
+  .run-head { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-bottom: 14px; }
+  .run-head .id { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .kv { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .kv b { color: var(--ink); font-weight: 600; }
+  .dag { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 6px; }
+  .dag-col { min-width: 178px; flex: 1; }
+  .dag-col-title { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .8px; margin-bottom: 7px; }
+  .job { border: 1px solid var(--line); border-left: 4px solid var(--faint); border-radius: 9px; padding: 10px 12px; background: #fff; margin-bottom: 10px; cursor: pointer; }
+  .job:hover { box-shadow: 0 2px 8px rgba(16, 24, 40, .07); }
+  .job.selected { outline: 2px solid var(--brand); outline-offset: 1px; }
+  .job.j-success { border-left-color: var(--ok); }
+  .job.j-failed { border-left-color: var(--bad); }
+  .job.j-running { border-left-color: var(--run); }
+  .job.j-queued { border-left-color: var(--wait); }
+  .job.j-awaiting_approval { border-left-color: var(--gate); }
+  .job.j-cancelled, .job.j-skipped, .job.j-blocked { border-left-color: #d0d5dd; }
+  .job .name { font-weight: 650; display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .job .line { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  pre.logs { background: #0f172a; color: #e2e8f0; border-radius: 9px; padding: 12px 14px; font-family: var(--mono); font-size: 12px; line-height: 1.55; max-height: 340px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 0; }
+  pre.logs .ln { display: block; }
+  .logs-empty { color: #94a3b8; font-style: italic; }
+  .login-wrap { min-height: 70vh; display: grid; place-items: center; }
+  .login { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 28px 30px; width: 420px; box-shadow: 0 10px 30px rgba(16, 24, 40, .08); }
+  .login h1 { font-size: 19px; margin-bottom: 6px; }
+  .login p { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+  .login input { width: 100%; padding: 9px 11px; border: 1px solid var(--line-strong); border-radius: 8px; font-family: var(--mono); font-size: 12px; margin-bottom: 12px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .toast { position: fixed; right: 18px; bottom: 18px; background: #1c1917; color: #fff; padding: 9px 14px; border-radius: 9px; font-size: 13px; box-shadow: 0 6px 22px rgba(0,0,0,.25); display: none; max-width: 420px; z-index: 20; }
+  .two-col { display: grid; grid-template-columns: 1.15fr .85fr; gap: 16px; }
+  @media (max-width: 980px) { .two-col { grid-template-columns: 1fr; } nav { margin-left: 0; } header { height: auto; padding: 10px 14px; flex-wrap: wrap; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">K</span>Kiln <small>持续集成构建流水线</small></div>
+  <nav id="nav"></nav>
+  <div class="spacer"></div>
+  <div class="hdr-right">
+    <span id="who"></span>
+    <button id="btn-refresh" title="立即刷新">刷新</button>
+    <button id="btn-logout" title="清除本地令牌">退出</button>
+  </div>
+</header>
+<main id="main"></main>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+  const VIEWS = [
+    ["overview", "总览"], ["pipelines", "流水线"], ["runs", "运行"],
+    ["runners", "执行器"], ["cache", "缓存与产物"], ["audit", "审计"],
+  ];
+  const STATUS_LABEL = {
+    success: "成功", failed: "失败", running: "运行中", queued: "排队中", cancelled: "已取消",
+    blocked: "阻塞", skipped: "已跳过", awaiting_approval: "待审批",
+  };
+  const STATUS_COLOR = {
+    success: "#12b76a", failed: "#f04438", running: "#2e90fa", queued: "#f79009",
+    cancelled: "#98a2b3", blocked: "#d0d5dd", skipped: "#e4e7ec", awaiting_approval: "#7a5af8",
+  };
+  const qs = new URLSearchParams(location.search);
+  const state = {
+    view: qs.get("view") || "overview",
+    pipelineId: qs.get("pipeline") || null,
+    runId: qs.get("id") || null,
+    jobId: qs.get("job") || null,
+    runFilter: "",
+    cachePipeline: qs.get("pipeline") || null,
+    auditVerified: null,
+    token: qs.get("token") || localStorage.getItem("kiln_token") || "",
+    data: null,
+  };
+  if (qs.get("token")) localStorage.setItem("kiln_token", state.token);
+
+  const $ = (sel) => document.querySelector(sel);
+  const main = $("#main");
+  const esc = (s) => String(s === null || s === undefined ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const pill = (s) => `<span class="pill s-${esc(s)}">${esc(STATUS_LABEL[s] || s)}</span>`;
+  const shortSha = (s) => esc(String(s || "").slice(0, 8));
+  const fmtTime = (ts) => {
+    if (!ts) return "—";
+    const d = new Date(ts * 1000);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getMonth() + 1}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  };
+  const fmtBytes = (n) => {
+    n = Number(n || 0);
+    if (n < 1024) return n + " B";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KiB";
+    return (n / 1024 / 1024).toFixed(2) + " MiB";
+  };
+  const fmtDur = (a, b) => {
+    if (!a) return "—";
+    const end = b || (Date.now() / 1000);
+    const s = Math.max(0, end - a);
+    if (s < 60) return s.toFixed(1) + "s";
+    if (s < 3600) return Math.floor(s / 60) + "m" + Math.round(s % 60) + "s";
+    return (s / 3600).toFixed(1) + "h";
+  };
+  const runDuration = (run) => {
+    if (!run.started_at && !run.finished_at) return "—";
+    const start = run.started_at || run.created_at;
+    return fmtDur(start, run.finished_at);
+  };
+  const toast = (msg, ms) => {
+    const el = $("#toast"); el.textContent = msg; el.style.display = "block";
+    clearTimeout(toast._t); toast._t = setTimeout(() => { el.style.display = "none"; }, ms || 2600);
+  };
+
+  async function api(path, opts) {
+    opts = opts || {};
+    const headers = Object.assign({ "Authorization": "Bearer " + state.token }, opts.headers || {});
+    if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+    const resp = await fetch(path, {
+      method: opts.method || "GET", headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+    let body = null;
+    const text = await resp.text();
+    try { body = text ? JSON.parse(text) : null; } catch (e) { body = { message: text }; }
+    if (!resp.ok) {
+      if (resp.status === 401) { state.token = ""; localStorage.removeItem("kiln_token"); renderLogin(); }
+      const err = new Error((body && (body.message || body.error)) || ("HTTP " + resp.status));
+      err.status = resp.status; err.body = body;
+      throw err;
+    }
+    return body;
+  }
+
+  function syncUrl() {
+    const p = new URLSearchParams();
+    if (state.token) p.set("view", state.view);
+    if (state.view === "run" && state.runId) p.set("id", state.runId);
+    if (state.view === "run" && state.jobId) p.set("job", state.jobId);
+    if (state.view === "pipeline" && state.pipelineId) p.set("pipeline", state.pipelineId);
+    const url = location.pathname + (p.toString() ? "?" + p.toString() : "");
+    history.replaceState(null, "", url);
+  }
+
+  function renderNav() {
+    $("#nav").innerHTML = VIEWS.map(([key, label]) =>
+      `<button data-nav="${key}" class="${isNavActive(key) ? "active" : ""}">${label}</button>`).join("");
+    $("#who").textContent = state.token ? "已连接" : "未登录";
+  }
+  function isNavActive(key) {
+    if (key === state.view) return true;
+    if (key === "pipelines" && state.view === "pipeline") return true;
+    if (key === "runs" && state.view === "run") return true;
+    return false;
+  }
+
+  function renderLogin() {
+    $("#nav").innerHTML = ""; $("#who").textContent = "未登录";
+    main.innerHTML = `
+      <div class="login-wrap"><div class="login">
+        <h1>连接 Kiln</h1>
+        <p>请输入 API Key（<code>sk_…</code>）。bootstrap 管理员令牌在宿主机 <code>data/admin.token</code> 里。</p>
+        <input id="token-input" placeholder="sk_xxxxxxxx.xxxxxxxx" autocomplete="off" spellcheck="false">
+        <button class="btn primary" id="btn-login" style="width:100%">进入控制台</button>
+        <div class="hint">令牌只保存在当前浏览器的 localStorage 中。</div>
+      </div></div>`;
+    $("#btn-login").onclick = () => {
+      const v = $("#token-input").value.trim();
+      if (!v) return;
+      state.token = v; localStorage.setItem("kiln_token", v); render(); 
+    };
+    $("#token-input").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#btn-login").click(); });
+  }
+
+  // ------------------------------------------------------------------ 视图
+  function overviewHtml(ov) {
+    const rb = ov.runs_by_status || {};
+    const totalRuns = Math.max(1, ov.runs_total || 1);
+    const bar = ["success", "failed", "running", "queued", "cancelled"].map((k) => {
+      const w = ((rb[k] || 0) / totalRuns * 100).toFixed(1);
+      return `<span style="width:${w}%;background:${STATUS_COLOR[k]}" title="${STATUS_LABEL[k]} ${rb[k] || 0}"></span>`;
+    }).join("");
+    const legend = ["success", "failed", "running", "queued", "cancelled"].map((k) =>
+      `<span><i style="background:${STATUS_COLOR[k]}"></i>${STATUS_LABEL[k]} ${rb[k] || 0}</span>`).join("");
+    const runRow = (r) => `
+      <tr class="clickable" data-open-run="${esc(r.id)}">
+        <td>${pill(r.status)}</td>
+        <td><b>${esc(r.project)}/${esc(r.pipeline_name)}</b></td>
+        <td><span class="chip branch">${esc(r.branch)}</span> <span class="mono">${shortSha(r.commit_sha)}</span></td>
+        <td>${r.jobs_done}/${r.jobs_total}</td>
+        <td class="muted">${fmtTime(r.created_at)}</td>
+        <td class="muted">${runDuration(r)}</td>
+      </tr>`;
+    const active = (ov.active_runs || []).map((r) => `
+      <tr class="clickable" data-open-run="${esc(r.id)}">
+        <td>${pill(r.status)}</td>
+        <td><b>${esc(r.project)}/${esc(r.pipeline_name)}</b></td>
+        <td><span class="chip branch">${esc(r.branch)}</span></td>
+        <td class="mono">${shortSha(r.commit_sha)}</td>
+        <td><div class="bar" style="height:6px;width:110px;margin:0"><span style="width:${Math.round((r.jobs_done / Math.max(1, r.jobs_total)) * 100)}%;background:var(--brand)"></span></div></td>
+        <td class="muted">${r.jobs_done}/${r.jobs_total}</td>
+      </tr>`).join("");
+    const gates = (ov.awaiting_approvals || []).map((g) => `
+      <tr class="clickable" data-open-run="${esc(g.run_id)}">
+        <td><b>${esc(g.project)}/${esc(g.pipeline_name)}</b> · <span class="mono">${esc(g.job_name)}</span></td>
+        <td><span class="chip branch">${esc(g.branch)}</span> <span class="mono">${shortSha(g.commit_sha)}</span></td>
+        <td class="muted">${esc(g.actor || "")} · ${fmtTime(g.queued_at)}</td>
+      </tr>`).join("");
+    return `
+      <h1>总览</h1>
+      <div class="sub">构建队列、执行器与产物存储的实时快照 · 生成于 ${fmtTime(ov.generated_at)}</div>
+      <div class="grid cards">
+        <div class="card"><div class="k">进行中的运行</div><div class="v">${rb.running || 0}<small>/ 排队 ${rb.queued || 0}</small></div></div>
+        <div class="card"><div class="k">等待领取的作业</div><div class="v">${ov.queue_depth || 0}</div></div>
+        <div class="card"><div class="k">待人工审批</div><div class="v" style="color:var(--gate)">${(ov.awaiting_approvals || []).length}</div></div>
+        <div class="card"><div class="k">执行器在线</div><div class="v">${ov.runners.online}<small>/ ${ov.runners.total} · 占用 ${ov.runners.busy_slots}/${ov.runners.slots}</small></div></div>
+        <div class="card"><div class="k">缓存条目</div><div class="v">${ov.cache.entries}<small>${fmtBytes(ov.cache.bytes)}</small></div></div>
+        <div class="card"><div class="k">构建产物</div><div class="v">${ov.artifacts.count}<small>${fmtBytes(ov.artifacts.bytes)}</small></div></div>
+      </div>
+      <div class="two-col">
+        <div>
+          <div class="panel">
+            <div class="panel-head"><h2>运行状态分布</h2><span class="muted" style="font-size:12px">共 ${ov.runs_total} 次运行</span></div>
+            <div class="bar">${bar}</div><div class="legend">${legend}</div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>进行中的运行</h2></div>
+            ${active ? `<table><thead><tr><th>状态</th><th>流水线</th><th>分支</th><th>Commit</th><th>进度</th><th></th></tr></thead><tbody>${active}</tbody></table>` : '<div class="muted">当前没有进行中的运行</div>'}
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>等待人工审批</h2></div>
+            ${gates ? `<table><tbody>${gates}</tbody></table>` : '<div class="muted">没有等待审批的发布门</div>'}
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>最近运行</h2><a data-nav="runs" class="muted" style="font-size:12px">全部 →</a></div>
+          <table><tbody>${runRowList(ov.recent_runs || [])}</tbody></table>
+        </div>
+      </div>`;
+  }
+  function runRowList(runs) {
+    return runs.map((r) => `
+      <tr class="clickable" data-open-run="${esc(r.id)}">
+        <td>${pill(r.status)}</td>
+        <td><b>${esc(r.project)}/${esc(r.pipeline_name)}</b><div class="faint" style="font-size:12px">${esc(r.branch)} · ${shortSha(r.commit_sha)}</div></td>
+        <td class="muted mono">${r.jobs_done}/${r.jobs_total}</td>
+        <td class="muted">${fmtTime(r.created_at)}</td>
+      </tr>`).join("");
+  }
+  function pipelinesHtml(data) {
+    const tiles = data.items.map((p) => {
+      const conc = p.concurrency && p.concurrency.group_by !== "none"
+        ? `并发组：${p.concurrency.group_by}${p.concurrency.cancel_in_progress ? " · 新提交顶替" : " · 互斥冲突"}` : "不限并发";
+      const last = p.last_run ? `${pill(p.last_run.status)} <span class="mono">${shortSha(p.last_run.commit_sha)}</span>` : '<span class="faint">尚未运行</span>';
+      return `
+        <div class="tile" data-open-pipeline="${esc(p.id)}">
+          <div class="title">${esc(p.project)} / ${esc(p.name)}</div>
+          <div class="meta">${esc(p.description || "（无描述）")}</div>
+          <div class="chips"><span class="chip branch">默认分支 ${esc(p.default_branch)}</span><span class="chip">v${p.latest_version_no}</span></div>
+          <div class="row"><span>${conc}</span><span>活跃 ${p.active_runs} · 累计 ${p.runs_total}</span></div>
+          <div class="row"><span>最近运行</span><span>${last}</span></div>
+        </div>`;
+    }).join("");
+    return `<h1>流水线</h1><div class="sub">每次 spec 修改生成不可变版本；运行永远钉住触发时的版本。</div><div class="tiles">${tiles}</div>`;
+  }
+  function pipelineHtml(p) {
+    const levels = p.spec.levels || {};
+    const jobs = p.spec.jobs || [];
+    const maxLevel = Math.max(0, ...Object.values(levels));
+    let dag = "";
+    for (let lv = 0; lv <= maxLevel; lv++) {
+      const col = jobs.filter((j) => levels[j.name] === lv).map((j) => `
+        <div class="job">
+          <div class="name"><span>${esc(j.name)}</span>${j.approval ? '<span class="pill s-awaiting_approval">审批门</span>' : ""}</div>
+          ${j.needs.length ? `<div class="line">依赖：${j.needs.map((n) => `<span class="chip">${esc(n)}</span>`).join(" ")}</div>` : '<div class="line">入口作业</div>'}
+          <div class="line">${j.required_labels.map((x) => `<span class="chip">${esc(x)}</span>`).join(" ")} ${j.caches.length ? "缓存 " + j.caches.map((c) => `<span class="chip">${esc(c)}</span>`).join(" ") : ""}</div>
+          <div class="line">重试 ${j.retries} · 超时 ${j.timeout_sec}s ${j.paths.length ? "· 路径过滤 " + esc(j.paths.join(", ")) : ""}</div>
+          ${j.commands.length ? `<div class="line mono">$ ${esc(j.commands[0])}${j.commands.length > 1 ? " …" : ""}</div>` : ""}
+        </div>`).join("");
+      dag += `<div class="dag-col"><div class="dag-col-title">第 ${lv + 1} 层</div>${col}</div>`;
+    }
+    const versions = p.versions.map((v) => `
+      <tr><td class="mono">v${v.version_no}</td><td class="mono" title="${esc(v.spec_sha256)}">${shortSha(v.spec_sha256)}</td>
+      <td>${esc(v.created_by)}</td><td class="muted">${fmtTime(v.created_at)}</td></tr>`).join("");
+    const cc = p.concurrency || {};
+    return `
+      <div class="run-head">
+        <div><h1>${esc(p.project)} / ${esc(p.name)}</h1><div class="sub" style="margin:0">${esc(p.description || "（无描述）")}</div></div>
+        <span class="chip branch">默认分支 ${esc(p.default_branch)}</span>
+        <span class="chip">${cc.group_by === "none" ? "不限并发" : `并发组 ${cc.group_by}${cc.cancel_in_progress ? " · 新提交顶替" : " · 互斥冲突"}`}</span>
+        <span class="spacer"></span>
+        <button class="btn" data-nav="cache" data-pipeline-id="${esc(p.id)}">查看缓存</button>
+        <button class="btn" data-nav="runs" data-pipeline-filter="${esc(p.id)}">查看运行</button>
+      </div>
+      <div class="panel"><div class="panel-head"><h2>最新版本 v${p.latest_version_no} 的作业 DAG</h2><span class="mono muted">sha256 ${esc(p.spec_sha256.slice(0, 16))}…</span></div><div class="dag">${dag}</div></div>
+      <div class="panel"><div class="panel-head"><h2>版本历史</h2><span class="muted" style="font-size:12px">内容未变化不产生新版本（409）</span></div>
+        <table><thead><tr><th>版本</th><th>spec 指纹</th><th>提交人</th><th>时间</th></tr></thead><tbody>${versions}</tbody></table>
+      </div>`;
+  }
+  function runsHtml(data) {
+    const filters = [["", "全部"], ["running", "运行中"], ["queued", "排队中"], ["success", "成功"], ["failed", "失败"], ["cancelled", "已取消"]];
+    const btns = filters.map(([k, label]) =>
+      `<button class="btn small ${state.runFilter === k ? "primary" : ""}" data-run-filter="${k}">${label}</button>`).join("");
+    const rows = data.items.map((r) => `
+      <tr class="clickable" data-open-run="${esc(r.id)}">
+        <td>${pill(r.status)}</td>
+        <td><b>${esc(r.project)}/${esc(r.pipeline_name)}</b><div class="faint" style="font-size:12px">${esc(r.id)}</div></td>
+        <td><span class="chip branch">${esc(r.branch)}</span> <span class="mono">${shortSha(r.commit_sha)}</span></td>
+        <td class="mono">v${r.version_no}</td>
+        <td class="mono">${r.jobs_done}/${r.jobs_total}${r.retry_of ? ' <span class="chip">重跑</span>' : ""}</td>
+        <td class="muted">${esc(r.actor || "")}</td>
+        <td class="muted">${fmtTime(r.created_at)}</td>
+        <td class="muted">${runDuration(r)}</td>
+      </tr>`).join("");
+    return `
+      <h1>运行</h1><div class="sub">共 ${data.total} 次运行${state.runFilter ? " · 状态：" + STATUS_LABEL[state.runFilter] : ""}</div>
+      <div class="panel">
+        <div class="panel-head"><div class="chips">${btns}</div><span class="muted" style="font-size:12px">每 4 秒自动刷新</span></div>
+        <table><thead><tr><th>状态</th><th>流水线</th><th>变更</th><th>版本</th><th>作业</th><th>触发人</th><th>创建时间</th><th>耗时</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="8" class="muted">没有匹配的运行</td></tr>'}</tbody></table>
+      </div>`;
+  }
+  function jobCard(j, selectedId) {
+    const extra = [];
+    if (j.max_attempts > 1) extra.push(`尝试 ${j.attempt}/${j.max_attempts}`);
+    if (j.required_labels.length) extra.push(`标签 ${j.required_labels.join(",")}`);
+    if (j.tests) extra.push(`用例 ${j.tests.passed}/${j.tests.total}${j.tests.failed ? " 失败 " + j.tests.failed : ""}`);
+    if (j.note) extra.push(j.note);
+    return `
+      <div class="job j-${esc(j.status)} ${selectedId === j.id ? "selected" : ""}" data-select-job="${esc(j.id)}">
+        <div class="name"><span>${esc(j.name)}</span>${pill(j.status)}</div>
+        ${j.needs.length ? `<div class="line">← ${j.needs.map(esc).join(" · ")}</div>` : '<div class="line">入口作业</div>'}
+        ${extra.length ? `<div class="line">${esc(extra.join(" · "))}</div>` : ""}
+        <div class="line muted">${j.started_at ? "开始 " + fmtTime(j.started_at) : ""}${j.exit_code !== null && j.exit_code !== undefined ? " · 退出码 " + j.exit_code : ""}</div>
+      </div>`;
+  }
+  function runHtml(detail, logs, artifacts) {
+    const levels = {};
+    detail.jobs.forEach((j) => { (levels[j.level] = levels[j.level] || []).push(j); });
+    const dag = Object.keys(levels).sort((a, b) => a - b).map((lv) =>
+      `<div class="dag-col"><div class="dag-col-title">第 ${Number(lv) + 1} 层</div>${levels[lv].map((j) => jobCard(j, state.jobId)).join("")}</div>`).join("");
+    const canCancel = detail.status === "queued" || detail.status === "running";
+    const canRerun = detail.status === "success" || detail.status === "failed" || detail.status === "cancelled";
+    let actions = "";
+    if (canCancel) actions += `<button class="btn danger" data-action="cancel-run" data-run-id="${esc(detail.id)}">取消运行</button>`;
+    if (canRerun) actions += `<button class="btn" data-action="rerun" data-run-id="${esc(detail.id)}">重跑</button>`;
+    if (detail.awaiting_approval.length) {
+      const gateId = detail.awaiting_approval[0];
+      actions += `<button class="btn primary" data-action="approve" data-run-id="${esc(detail.id)}" data-job-id="${esc(gateId)}">批准发布</button>
+                  <button class="btn danger" data-action="reject" data-run-id="${esc(detail.id)}" data-job-id="${esc(gateId)}">拒绝</button>`;
+    }
+    const selected = detail.jobs.find((j) => j.id === state.jobId) || detail.jobs.find((j) => j.status === "running") || detail.jobs[0];
+    let logsBlock = '<div class="muted">该作业尚未产生日志</div>';
+    if (selected && logs && logs.lines && logs.lines.length) {
+      logsBlock = `<pre class="logs">${logs.lines.map((l) => `<span class="ln">${esc(l.text)}</span>`).join("")}</pre>`;
+    } else if (selected && logs && logs.attempts && logs.attempts.length) {
+      logsBlock = '<div class="muted">该尝试没有日志输出</div>';
+    }
+    const artRows = (artifacts || []).map((a) => `
+      <tr><td><b>${esc(a.name)}</b></td><td class="mono">${esc(a.job_name)}</td>
+      <td class="mono" title="${esc(a.sha256)}">${esc(a.sha256.slice(0, 12))}…</td>
+      <td class="mono">${fmtBytes(a.size)}</td><td class="muted">${fmtTime(a.created_at)}</td></tr>`).join("");
+    return `
+      <div class="run-head">
+        <div><h1>${esc(detail.project)}/${esc(detail.pipeline_name)} <span style="font-weight:400">#${esc(detail.id)}</span></h1>
+          <div class="kv">
+            <span>${pill(detail.status)}</span>
+            <span>分支 <b>${esc(detail.branch)}</b></span>
+            <span>Commit <b class="mono">${shortSha(detail.commit_sha)}</b></span>
+            <span>版本 <b>v${detail.version_no}</b></span>
+            <span>进度 <b>${detail.jobs_done}/${detail.jobs_total}</b></span>
+            <span>触发 <b>${esc(detail.actor || "—")}</b></span>
+            <span>耗时 <b>${runDuration(detail)}</b></span>
+          </div>
+        </div>
+        <span class="spacer"></span>
+        <div class="chips">${actions}</div>
+      </div>
+      ${detail.reason ? `<div class="panel" style="padding:10px 14px;border-color:#fda29b;background:#fff6f5">原因：<b>${esc(detail.reason)}</b>${detail.superseded_by ? ` · 被 <a data-open-run="${esc(detail.superseded_by)}">${esc(detail.superseded_by)}</a> 顶替` : ""}${detail.retry_of ? ` · 重跑自 <a data-open-run="${esc(detail.retry_of)}">${esc(detail.retry_of)}</a>` : ""}</div>` : ""}
+      <div class="panel">
+        <div class="panel-head"><h2>作业 DAG</h2><span class="muted" style="font-size:12px">${esc(detail.changed_paths.length ? "变更路径：" + detail.changed_paths.join(", ") : "未提供变更路径")}</span></div>
+        <div class="dag">${dag}</div>
+      </div>
+      <div class="two-col">
+        <div class="panel">
+          <div class="panel-head"><h2>日志 <span class="mono muted" style="font-weight:400;font-size:12px">${selected ? esc(selected.name) + (logs && logs.attempt ? " · attempt " + logs.attempt : "") : ""}</span></h2>
+            <span class="muted" style="font-size:12px">点击上方作业切换</span></div>
+          ${logsBlock}
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>构建产物</h2><span class="muted" style="font-size:12px">${(artifacts || []).length} 个 · 内容寻址</span></div>
+          ${artRows ? `<table><thead><tr><th>名称</th><th>作业</th><th>sha256</th><th>大小</th><th>时间</th></tr></thead><tbody>${artRows}</tbody></table>` : '<div class="muted">该运行还没有上传产物</div>'}
+          <div class="hint">下载接口：<code>GET /api/artifacts/&lt;id&gt;/download</code>（需 read 作用域）</div>
+        </div>
+      </div>`;
+  }
+  function runnersHtml(data) {
+    const tiles = data.items.map((r) => `
+      <div class="tile" style="cursor:default">
+        <div class="title" style="display:flex;justify-content:space-between">${esc(r.name)} ${r.status === "online" ? '<span class="pill s-success">在线</span>' : '<span class="pill s-cancelled">离线</span>'}</div>
+        <div class="meta mono">${esc(r.id)}</div>
+        <div class="chips">${r.labels.map((l) => `<span class="chip">${esc(l)}</span>`).join("") || '<span class="faint">无标签限制</span>'}</div>
+        <div class="row"><span>并发槽位</span><span><b>${r.running_jobs}</b> / ${r.capacity} 占用</span></div>
+        <div class="row"><span>租约 TTL</span><span>${r.lease_sec}s</span></div>
+        <div class="row"><span>最近心跳</span><span>${fmtTime(r.last_heartbeat)}</span></div>
+      </div>`).join("");
+    return `<h1>执行器</h1><div class="sub">执行器主动拉取作业；心跳续租，租约过期由服务端回收并按重试策略重新入队。</div>
+      <div class="tiles">${tiles || '<div class="muted">还没有注册执行器</div>'}</div>`;
+  }
+  function cacheHtml(pipelines, view) {
+    const options = pipelines.items.map((p) =>
+      `<option value="${esc(p.id)}" ${p.id === state.cachePipeline ? "selected" : ""}>${esc(p.project)}/${esc(p.name)}</option>`).join("");
+    const ptr = view.pointers.map((p) => `
+      <tr><td><b>${esc(p.name)}</b></td><td><span class="chip branch">${esc(p.branch)}</span></td>
+      <td class="mono" title="${esc(p.sha256)}">${esc(p.sha256.slice(0, 12))}…</td>
+      <td class="mono">${fmtBytes(p.size)}</td><td class="mono">${p.hits}</td><td class="muted">${fmtTime(p.updated_at)}</td></tr>`).join("");
+    const entries = view.entries.map((e) => `
+      <tr><td><b>${esc(e.name)}</b></td><td><span class="chip branch">${esc(e.branch)}</span></td>
+      <td class="mono">${esc(e.id)}</td><td class="mono" title="${esc(e.sha256)}">${esc(e.sha256.slice(0, 12))}…</td>
+      <td class="mono">${fmtBytes(e.size)}</td><td class="mono">${e.hits}</td><td class="muted">${fmtTime(e.created_at)}</td></tr>`).join("");
+    return `<h1>缓存与产物</h1><div class="sub">缓存按分支保存指针并回退默认分支；新版本仅在作业成功后原子提升，超配额按 LRU 淘汰。</div>
+      <div class="panel"><div class="panel-head"><h2>流水线</h2>
+        <select id="cache-pipeline-select" style="padding:6px 10px;border-radius:8px;border:1px solid var(--line-strong)">${options}</select></div>
+        <div class="kv"><span>当前指针 <b>${view.pointers.length}</b></span><span>条目 <b>${view.entries.length}</b></span><span>占用 <b>${fmtBytes(view.totals.bytes)}</b></span></div>
+      </div>
+      <div class="panel"><div class="panel-head"><h2>当前生效指针</h2></div>
+        ${ptr ? `<table><thead><tr><th>缓存名</th><th>分支</th><th>sha256</th><th>大小</th><th>命中</th><th>更新时间</th></tr></thead><tbody>${ptr}</tbody></table>` : '<div class="muted">该流水线还没有生效的缓存条目</div>'}
+      </div>
+      <div class="panel"><div class="panel-head"><h2>条目版本（含历史）</h2></div>
+        ${entries ? `<table><thead><tr><th>缓存名</th><th>分支</th><th>条目</th><th>sha256</th><th>大小</th><th>命中</th><th>创建时间</th></tr></thead><tbody>${entries}</tbody></table>` : '<div class="muted">暂无缓存条目</div>'}
+      </div>`;
+  }
+  function auditHtml(verify, listing) {
+    const badge = verify.ok
+      ? `<span class="pill s-success">链完整 · ${verify.checked} 条</span>`
+      : `<span class="pill s-failed">断链于 #${verify.broken_at}</span>`;
+    const rows = listing.items.map((a) => `
+      <tr><td class="mono muted">${a.id}</td><td class="muted">${fmtTime(a.ts)}</td><td><b>${esc(a.actor)}</b></td>
+      <td><span class="chip">${esc(a.action)}</span></td><td class="mono">${esc(a.target)}</td>
+      <td class="mono faint" title="${esc(a.hash)}">${esc(a.hash.slice(0, 12))}…</td></tr>`).join("");
+    return `<h1>审计</h1><div class="sub">追加式哈希链：<code>sha256(prev_hash | ts | actor | action | target | detail_json)</code>，同时刻校验落库字符串。</div>
+      <div class="panel"><div class="panel-head"><h2>链完整性校验</h2><div class="chips">${badge}<button class="btn small" data-action="verify-audit">重新校验</button></div></div>
+        <div class="muted mono" style="font-size:12px">head = ${esc(verify.head || "genesis")}</div></div>
+      <div class="panel"><div class="panel-head"><h2>最近 60 条</h2></div>
+        <table><thead><tr><th>#</th><th>时间</th><th>操作者</th><th>动作</th><th>目标</th><th>hash</th></tr></thead><tbody>${rows}</tbody></table>
+      </div>`;
+  }
+  function errorHtml(err) {
+    return `<div class="panel"><h2>加载失败</h2><div class="muted">${esc(err.message || err)}</div>
+      ${err.status ? `<div class="hint">HTTP ${err.status}</div>` : ""}</div>`;
+  }
+
+  async function loadView() {
+    if (!state.token) { renderLogin(); return; }
+    if (!VIEWS.some(([k]) => k === state.view) && !["run", "pipeline"].includes(state.view)) state.view = "overview";
+    renderNav(); syncUrl();
+    try {
+      if (state.view === "overview") {
+        const ov = await api("/api/overview"); main.innerHTML = overviewHtml(ov);
+      } else if (state.view === "pipelines") {
+        const data = await api("/api/pipelines"); main.innerHTML = pipelinesHtml(data);
+      } else if (state.view === "pipeline") {
+        const p = await api("/api/pipelines/" + encodeURIComponent(state.pipelineId));
+        main.innerHTML = pipelineHtml(p);
+      } else if (state.view === "runs") {
+        const q = state.runFilter ? "?status=" + encodeURIComponent(state.runFilter) + "&limit=80" : "?limit=80";
+        const data = await api("/api/runs" + q); main.innerHTML = runsHtml(data);
+      } else if (state.view === "run") {
+        const detail = await api("/api/runs/" + encodeURIComponent(state.runId));
+        const selected = detail.jobs.find((j) => j.id === state.jobId) || detail.jobs.find((j) => j.status === "running") || detail.jobs[0];
+        if (selected) state.jobId = selected.id;
+        const [logs, artifacts] = await Promise.all([
+          selected ? api(`/api/runs/${encodeURIComponent(state.runId)}/jobs/${encodeURIComponent(selected.id)}/logs?limit=600`).catch(() => null) : Promise.resolve(null),
+          api(`/api/runs/${encodeURIComponent(state.runId)}/artifacts`).catch(() => ({ items: [] })),
+        ]);
+        main.innerHTML = runHtml(detail, logs, artifacts.items);
+      } else if (state.view === "runners") {
+        const data = await api("/api/runners"); main.innerHTML = runnersHtml(data);
+      } else if (state.view === "cache") {
+        const pipelines = await api("/api/pipelines");
+        if (!state.cachePipeline || !pipelines.items.some((p) => p.id === state.cachePipeline)) {
+          state.cachePipeline = (pipelines.items[0] || {}).id || null;
+        }
+        if (state.cachePipeline) {
+          const view = await api(`/api/pipelines/${encodeURIComponent(state.cachePipeline)}/cache`);
+          main.innerHTML = cacheHtml(pipelines, view);
+        } else {
+          main.innerHTML = `<h1>缓存与产物</h1><div class="muted">还没有流水线。</div>`;
+        }
+      } else if (state.view === "audit") {
+        const [verify, listing] = await Promise.all([
+          api("/api/audit/verify"), api("/api/audit?limit=60"),
+        ]);
+        main.innerHTML = auditHtml(verify, listing);
+      }
+      bindView();
+    } catch (err) {
+      if (state.token) main.innerHTML = errorHtml(err);
+    }
+  }
+  function bindView() {
+    const sel = $("#cache-pipeline-select");
+    if (sel) sel.onchange = () => { state.cachePipeline = sel.value; loadView(); };
+  }
+
+  function navigate(view, opts) {
+    opts = opts || {};
+    state.view = view;
+    if (view === "run") { state.runId = opts.runId || state.runId; state.jobId = opts.jobId || null; }
+    if (view === "pipeline") state.pipelineId = opts.pipelineId || state.pipelineId;
+    if (view === "runs" && opts.filter !== undefined) state.runFilter = opts.filter;
+    if (view === "cache" && opts.pipelineId) state.cachePipeline = opts.pipelineId;
+    loadView();
+  }
+
+  main.addEventListener("click", async (ev) => {
+    const el = ev.target.closest("[data-open-run],[data-open-pipeline],[data-select-job],[data-action],[data-nav]");
+    if (!el) return;
+    if (el.dataset.openRun) { navigate("run", { runId: el.dataset.openRun }); return; }
+    if (el.dataset.openPipeline) { navigate("pipeline", { pipelineId: el.dataset.openPipeline }); return; }
+    if (el.dataset.selectJob) { state.jobId = el.dataset.selectJob; syncUrl(); await loadView(); return; }
+    if (el.dataset.nav) {
+      const opts = {};
+      if (el.dataset.pipelineId) opts.pipelineId = el.dataset.pipelineId;
+      if (el.dataset.pipelineFilter) opts.filter = "";
+      navigate(el.dataset.nav, opts);
+      return;
+    }
+    const action = el.dataset.action;
+    if (action === "verify-audit") { toast("已重新校验"); await loadView(); return; }
+    if (action === "cancel-run") {
+      if (!confirm("确认取消该运行？运行中的作业租约会被立刻作废。")) return;
+      try { await api(`/api/runs/${encodeURIComponent(el.dataset.runId)}/cancel`, { method: "POST", body: { reason: "控制台取消" } }); toast("已取消"); await loadView(); }
+      catch (e) { toast("取消失败：" + e.message); }
+      return;
+    }
+    if (action === "rerun") {
+      try { const run = await api(`/api/runs/${encodeURIComponent(el.dataset.runId)}/rerun`, { method: "POST" }); toast("已创建重跑 " + run.id); navigate("run", { runId: run.id }); }
+      catch (e) { toast("重跑失败：" + e.message); }
+      return;
+    }
+    if (action === "approve" || action === "reject") {
+      const decision = action === "approve" ? "approve" : "reject";
+      const note = prompt(decision === "approve" ? "审批意见（可选）" : "拒绝原因（必填）", decision === "approve" ? "LGTM" : "");
+      if (note === null) return;
+      try {
+        await api(`/api/runs/${encodeURIComponent(el.dataset.runId)}/jobs/${encodeURIComponent(el.dataset.jobId)}/approve`, { method: "POST", body: { decision, note } });
+        toast(decision === "approve" ? "已批准" : "已拒绝"); await loadView();
+      } catch (e) { toast("审批失败：" + e.message); }
+    }
+  });
+  document.addEventListener("click", (ev) => {
+    const nav = ev.target.closest("nav [data-nav]");
+    if (nav) navigate(nav.dataset.nav);
+    const rf = ev.target.closest("[data-run-filter]");
+    if (rf) { state.runFilter = rf.dataset.runFilter; loadView(); }
+  });
+  $("#btn-refresh").onclick = () => { loadView(); toast("已刷新", 1200); };
+  $("#btn-logout").onclick = () => { state.token = ""; localStorage.removeItem("kiln_token"); renderLogin(); };
+
+  renderNav();
+  if (!state.token) renderLogin(); else loadView();
+  setInterval(() => {
+    if (document.hidden || !state.token) return;
+    if (document.activeElement && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+    loadView();
+  }, 4000);
+  window.__kiln = { state, loadView, navigate };
+})();
+</script>
+</body>
+</html>
